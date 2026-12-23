@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "Connect to Felicity Solar",
-        "description": "Enter your Felicity Solar Shine cloud credentials.",
+        "title": "Connect to Felicity Solar Local",
+        "description": "Sign in to FSolar to discover your devices. You can enable local monitoring in the integration options after setup.",
         "data": {
           "email": "Email Address",
           "password": "Password"
@@ -30,13 +30,17 @@
   "options": {
     "step": {
       "init": {
-        "title": "Felicity Solar WebSocket",
-        "description": "Configure inverter WebSocket reads. Optionally read separate battery packs over HTTP every 5 minutes when their WebSocket is unsupported.",
+        "title": "Felicity Solar Local",
+        "description": "Enter the Wi-Fi logger address to read the IVGM inverter and its FLA battery locally. If readings expire, Home Assistant tries FSolar. Leave the address blank to use FSolar only.",
         "data": {
-          "realtime_interval": "WebSocket interval (seconds)",
-          "battery_http_polling": "Use HTTP every 5 minutes for separate battery packs"
+          "realtime_interval": "Interval in seconds (5–10 locally, 2–60 on FSolar)",
+          "battery_http_polling": "Use HTTP every 5 minutes for separate battery packs",
+          "local_host": "Wi-Fi logger IPv4 address (optional)"
         }
       }
+    },
+    "error": {
+      "local_unavailable": "Check the LAN address. Fresh readings from the IVGM inverter and FLA battery must match the devices on this account."
     }
   }
 }

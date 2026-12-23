@@ -243,6 +243,13 @@ class FelicityBatterySensor(CoordinatorEntity, SensorEntity):
         return device_data.get(self.entity_description.key)
 
     @property
+    def extra_state_attributes(self):
+        if self.entity_description.key not in ("soc", "batterySoc", "pvPower", "pvTotalPower"):
+            return None
+        entry = self.coordinator.data.get(self.device_sn, {})
+        return {"telemetry_source": entry.get("source", "cloud")} if self.available else None
+
+    @property
     def available(self) -> bool:
         """Return True if entity is available."""
         if not super().available or not self.coordinator.data.get(self.device_sn, {}).get("realtime_available", True):

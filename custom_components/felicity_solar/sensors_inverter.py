@@ -283,6 +283,13 @@ class FelicityInverterSensor(CoordinatorEntity, SensorEntity):
         self._attr_device_info = device_info
 
     @property
+    def extra_state_attributes(self):
+        if self.entity_description.key not in ("soc", "batterySoc", "pvPower", "pvTotalPower"):
+            return None
+        entry = self.coordinator.data.get(self.device_sn, {})
+        return {"telemetry_source": entry.get("source", "cloud")} if self.available else None
+
+    @property
     def available(self) -> bool:
         entry = self.coordinator.data.get(self.device_sn, {})
         return super().available and entry.get("realtime_available", True)

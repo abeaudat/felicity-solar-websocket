@@ -1,168 +1,134 @@
-# Felicity Solar WebSocket
+# Felicity Solar Local
 
-Home Assistant custom integration for Felicity Solar / FSolar, forked from
-[Smilebob Edition](https://github.com/smilebob/felicity_solar_hacs), itself based
-on [Matheus Trindade's integration](https://github.com/matheustavarestrindade/felicity_solar_hacs).
+Monitor a Felicity Solar inverter and battery in Home Assistant over your
+local network. With a compatible Wi-Fi logger, Home Assistant can keep showing
+solar generation, grid power, load and battery charge when FSolar stops updating.
 
-Version **2.0.5** uses the same WebSocket read protocol as the FSolar web portal's
-**Real-time Data** button for inverter telemetry. Incoming messages are consumed
-continuously, independently from the default **5-second** command interval
-(adjustable between 2 and 60 seconds). See the [changelog](CHANGELOG.md).
+**[Version 2.1.0](https://github.com/abeaudat/felicity-solar-websocket/releases/tag/2.1.0)**
+adds optional local monitoring to **Felicity Solar WebSocket**.
+The integration name has changed. The GitHub URL, `felicity_solar` domain,
+entity IDs and existing history stay the same.
 
-## How it works
+[Installation](#installation) · [Enable local monitoring](#enable-local-monitoring) ·
+[How it works](docs/monitoring.md) · [Troubleshooting](docs/troubleshooting.md) ·
+[Changelog](CHANGELOG.md)
 
-- Authenticates with the existing Shine / FSolar account and discovers its devices.
-- Opens `wss://shine-api.felicitysolar.com/socket/energy-flow/{deviceSn}` per device.
-- Sends the portal's telemetry read command with the account-owned device and
-  collector serial numbers. It sends no inverter setting changes automatically.
-- Updates the existing Home Assistant entities from `deviceSnapshot` messages.
-- Normalizes inverter snapshot powers to W; the live envelope is already in W.
-- Consumes every valid incoming frame immediately, including additional pushes
-  between scheduled commands. Receiving messages never waits for the command
-  interval, so older frames cannot accumulate behind the read schedule.
-- Paces commands separately. If a response is missing, retries on the same
-  connection after 10 seconds (or the configured interval, if longer), as the
-  FSolar portal does. Retries and invalid frames do not extend the 20-second
-  valid-telemetry deadline. Reconnect backoff is capped at 60 seconds.
-- Answers server WebSocket pings without sending additional heartbeat pings,
-  matching browser behavior; the telemetry deadline still detects silent streams.
-- Marks a device's sensors unavailable when the connection fails or its read
-  times out (20 seconds). Last values are retained for diagnosis but are not
-  presented as available telemetry.
-- Cancels listeners and closes its owned session when the integration unloads.
+## Which mode should I use?
 
-Inverter telemetry always uses WebSocket. Separate battery packs use HTTP every 5 minutes by default because some packs
-do not support their own WebSocket. The **Use HTTP every 5 minutes for separate
-battery packs** option can disable these reads for WebSocket-only battery
-telemetry. Only discovered battery packs use `/device/get_device_snapshot`, every 300 seconds. There is no inverter
-HTTP fallback. Battery request failures mark the battery unavailable; task
-cancellation stops polling on unload.
-HTTPS remains necessary for authentication, discovery, device metadata, alarms,
-existing remote-setting functions, and explicitly requested historical queries.
-This remains a **cloud** integration and needs Internet access.
+| | Local with automatic FSolar fallback | FSolar only (default) |
+| --- | --- | --- |
+| Best for | One supported inverter and battery on the same Wi-Fi logger | Other setups and existing installations |
+| Inverter | Direct TCP reads every 5–10 seconds | FSolar WebSocket, 5-second command interval by default |
+| Separate battery | Read with the inverter in the same session | HTTP every 5 minutes by default |
+| Internet outage | Local readings continue if the logger is reachable | Cloud readings require Internet access |
+| After a restart | Stored pairing allows offline startup | Online account discovery |
+| Configuration | Enter the logger's private IPv4 address | Leave the address blank |
 
-Support requires a logger/device that provides Real-time Data in FSolar and an
-accessible collector serial number. Missing collector information leaves that
-device unavailable; the integration does not silently switch to slow snapshots.
+**Initial setup requires a Shine / FSolar account.** Home Assistant uses it to
+discover the devices and verify the first local pairing. Local monitoring is
+read-only and runs over the home network. No Bluetooth adapter, phone or
+Bluetooth proxy is involved.
 
-## Installation and migration
+### Tested local hardware
 
-Requires Home Assistant **2026.9.4 or newer**. Add this repository as a custom HACS
-repository, category **Integration**:
+| Device | Model | Profile |
+| --- | --- | --- |
+| Inverter | **IVGM15KLP3G1** | 15 kW, type 84, subtype 1052 |
+| Battery | **FLA48300TG2** | 300 Ah, 15 kWh, type 112 |
 
-`https://github.com/abeaudat/felicity-solar-websocket`
+The account must list only the supported inverter and battery, and the
+logger must return both records in one response. Multiple inverters, multiple packs and other
+hardware profiles are outside the tested scope. Keep FSolar mode for those
+installations. See [hardware and test history](docs/monitoring.md#validation).
 
-The domain is deliberately still `felicity_solar`. Install this fork **in place
-of** the original/Smilebob files, not alongside them: both repositories provide
-the same component. Keep only one HACS repository responsible for those files,
-so an upstream update cannot overwrite the WebSocket implementation.
+## Installation
 
-Before replacing files, back up Home Assistant and
-`/config/custom_components/felicity_solar`. For manual installation, replace that
-directory with `custom_components/felicity_solar` from this repository, or extract
-the release ZIP into `/config/custom_components/felicity_solar`, then restart
-Home Assistant.
+Requires Home Assistant **2026.9.4 or later**. Back up your Home Assistant
+configuration before replacing an existing custom integration.
 
-**Keep the existing integration entry. Do not delete and recreate it.** Its
-account configuration, entity unique IDs, device identifiers and entity history
-remain associated with the same `felicity_solar` domain. The old HTTP polling
-option is ignored; the new WebSocket option defaults to 5 seconds. Configure it
-through Settings → Devices & services → Felicity Solar WebSocket → Configure.
-This also fixes Smilebob's read-only `OptionsFlow.config_entry` assignment error.
+**Upgrading from Felicity Solar WebSocket?** Update the existing HACS
+installation and restart Home Assistant once. Keep your existing account
+entry. Your dashboards, automations and Energy configuration continue to use
+the same entities. Monitoring stays in cloud mode until you add a local address.
 
-### Power values when migrating
+### HACS
 
-Some upstream inverter sensors exposed numbers in kW while declaring W. This
-fork reports real **W** and maps PV Power to **total** PV generation, preserving
-separate PV1/PV2 sensors. For example, 0.56 kW becomes 560 W. Existing historical
-values are not rewritten.
+1. In HACS, open **Custom repositories** and add
+   `https://github.com/abeaudat/felicity-solar-websocket` as **Integration**.
+2. Download **Felicity Solar Local** and restart Home Assistant.
+3. For a new installation, go to **Settings → Devices & services → Add integration**.
+   Search for **Felicity Solar Local** and sign in with your Shine / FSolar account.
+4. Wait for both devices to appear before enabling local monitoring.
 
-Check any custom template that compensated for the upstream scale error: convert
-the new W value to kW by dividing by 1000 when the template declares kW. Remove
-old multiplication or unit-relabeling workarounds. This repository does not edit
-your dashboards or templates automatically.
+### Manual installation
 
-## Validation
+Download **felicity_solar.zip** from the
+[latest release](https://github.com/abeaudat/felicity-solar-websocket/releases/latest).
+Extract it into `/config/custom_components/felicity_solar/` so that
+`manifest.json` sits directly in that folder. Restart Home Assistant, then
+follow steps 3 and 4 above if this is your first installation.
 
-Tests run against the real Home Assistant 2026.9.4 framework, with local aiohttp
-WebSocket servers exercising command pacing, continuous reception of pushed
-frames, lost-response recovery on the same
-connection, invalid-frame flooding, device isolation, timeout,
-reconnect, cancellation, unit normalization, retained partial fields, sensor
-availability, entity IDs and the options flow. HTTP account discovery is tested
-separately; no real credentials are used by CI.
+This fork shares its domain with the original and Smilebob integrations.
+Use one installation and one HACS repository for that domain. If you are
+migrating from an older fork, review [power units](docs/monitoring.md#power-and-energy)
+before changing templates.
 
-```sh
-python3.14 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest -q
-```
+## Enable local monitoring
 
-### Tested hardware and versions
+1. Find the **Wi-Fi logger's IPv4 address** in your router's client list.
+   A DHCP reservation helps keep it stable. Home Assistant must be able to
+   reach the logger on **TCP port 53970** within the private network.
+2. Go to **Settings → Devices & services → Felicity Solar Local → Configure**.
+3. Enter the address under **Wi-Fi logger IPv4 address (optional)**. Enter
+   only the IP, without a scheme or port. Start with the **5-second** interval.
+   Keep battery HTTP polling enabled if you want separate battery readings
+   during cloud fallback.
+4. Save. Home Assistant checks both serial numbers, the measurement timestamps
+   and the supported device profile before it stores the pairing.
 
-The following installation was tested on **2026-10-03**, running integration
-**2.0.3** on **Home Assistant 2026.9.4**. The 26 automated tests also pass against
-the real Home Assistant 2026.9.4 framework on Python 3.14.
+To return to FSolar only, clear the address and save. To move the logger to
+a new IP, replace the address and save to validate the devices again.
 
-Connection recovery was retested with the same installation on **2026-10-04**
-using **2.0.4**. The updated suite contains **28 passing tests**, including a
-lost response recovered on the existing socket and stale detection during a
-continuous stream of unrelated frames.
+## Check the active source
 
-The continuous-reception fix was deployed and checked on **2026-10-21** with
-**Home Assistant 2026.10.2**, before its publication as **2.0.5**. During an
-approximately three-minute comparison, all 86 Home Assistant samples agreed
-with FSolar on battery SOC and daily energy counters, with no unavailable
-samples or growing delay. This is a bounded live check, not an endurance test.
+Open **Developer Tools → States**. Inspect **PV Total Power** on the inverter
+and **State of Charge** on the battery. Both should report
+`telemetry_source: local` while the logger is providing fresh measurements.
 
-The repository audit on **2026-10-26** compared every installed component file
-with the published 2.0.4 source and the local working tree. The only unpublished
-runtime change was `realtime.py`; its regression test is included in 2.0.5.
-The October 7 outage investigation added diagnostic logging and local capture
-helpers, without another integration-code patch. See
-[troubleshooting](docs/troubleshooting.md) for the reusable diagnostic procedure.
-The complete **29-test** suite passes against the real Home Assistant 2026.9.4
-framework on Python 3.14, including the pushed-frame regression test.
-
-| Device | Model | Rating reported by FSolar | Telemetry verified in Home Assistant |
-| --- | --- | --- | --- |
-| Inverter | Felicity Solar **IVGM15KLP3G1** | 15 kW | WebSocket reads at approximately 5-second intervals, with TLS verification enabled |
-| Separate battery pack | Felicity Solar **FLA48300TG2** | 300 Ah; 15 kWh reported by the battery API | Authenticated HTTP snapshots at approximately 5-minute intervals, including BMS SOC and remaining energy |
-
-Version values below were read directly from the **Shine / FSolar device detail
-pages** on the same date. Field names match the portal's labels; hardware and
-firmware versions are listed separately.
-
-**IVGM15KLP3G1 inverter**
-
-| FSolar version field | Tested value |
+| What you see | What it means |
 | --- | --- |
-| Master Version | `128` |
-| Slave Version | `123` |
-| Comm Version | `308.06.005` |
-| Hardware Version | `261` |
-| Firmware Version | `100` |
+| `local` | A validated reading arrived directly from the Wi-Fi logger. |
+| `cloud` | FSolar supplied the reading, either in cloud-only mode or during fallback. |
+| `unavailable` | The device has no usable current reading. |
+| `unknown` on an individual sensor | The active source may omit this measurement. |
 
-**FLA48300TG2 battery pack**
+If local readings expire after 20 seconds, Home Assistant tries FSolar and
+continues checking the logger. It returns to local monitoring as soon as both
+devices provide fresh data. The inverter and battery can recover independently
+on FSolar. See [timing and recovery](docs/monitoring.md#timing-and-recovery).
 
-| FSolar version field | Tested value |
-| --- | --- |
-| Master Version | `524` |
-| IAP Version | `8` |
-| Sub Version | `0` |
+## What is available locally?
 
-The battery did not answer its own energy-flow WebSocket, including when tested
-without the inverter connection. The default HTTP battery reads restore its BMS
-entities and battery-based dashboard estimates; these entities remain unavailable
-in WebSocket-only mode. The inverter continues to use WebSocket independently.
+- **Power** in W for total PV, individual PV inputs, grid, backup output,
+  and battery charging and discharging.
+- **Battery** state of charge, state of health, estimated remaining energy,
+  voltage, current, temperature and cell voltage extremes when provided.
+- **Energy** in kWh for generation, load, grid imports and exports, and
+  battery charge and discharge across daily, monthly, yearly and lifetime periods.
 
-These were live telemetry and dashboard checks, not a long-term endurance test
-or a physical-control test. Missing lifetime energy counters are reported as
-unknown rather than zero. This records one verified hardware/firmware combination;
-compatibility with other models, versions or loggers is not established by these
-tests.
+A recovered daily total can include energy generated during an outage.
+The integration does not reconstruct missing points on historical charts.
+Individual cell voltages, detailed alarm information, Wi-Fi signal and cloud
+settings may be unavailable in local mode. Local monitoring sends no commands
+to change inverter or battery settings.
+
+For connection errors or unexpected values, start with the
+[troubleshooting guide](docs/troubleshooting.md). For protocol details and
+test instructions, see [monitoring and validation](docs/monitoring.md).
 
 ## Credits and license
 
-MIT license. Preserve the attribution in [LICENSE](LICENSE). Thanks to Matheus
-Trindade, Pierre / Smilebob, Fábio Matavelli, and the original contributors.
+This project is a fork of [Smilebob Edition](https://github.com/smilebob/felicity_solar_hacs),
+based on [Matheus Trindade's integration](https://github.com/matheustavarestrindade/felicity_solar_hacs).
+Thanks to Matheus Trindade, Pierre / Smilebob, Fábio Matavelli and the original
+contributors. Distributed under the [MIT license](LICENSE).

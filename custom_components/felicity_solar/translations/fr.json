@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "Connexion à Felicity Solar",
-        "description": "Entrez vos identifiants du cloud Felicity Solar Shine.",
+        "title": "Connexion à Felicity Solar Local",
+        "description": "Connectez-vous à FSolar pour identifier vos appareils. Vous pourrez ensuite activer la lecture locale dans les options.",
         "data": {
           "email": "Adresse e-mail",
           "password": "Mot de passe"
@@ -30,13 +30,17 @@
   "options": {
     "step": {
       "init": {
-        "title": "Felicity Solar WebSocket",
-        "description": "Configurez le flux WebSocket de l’onduleur. Si nécessaire, activez une lecture HTTP toutes les 5 minutes pour les batteries séparées sans WebSocket.",
+        "title": "Felicity Solar Local",
+        "description": "Saisissez l’adresse du module Wi-Fi pour lire en priorité l’onduleur IVGM et sa batterie FLA en local. Si les mesures expirent, Home Assistant essaie FSolar. Laissez le champ vide pour utiliser uniquement FSolar.",
         "data": {
-          "realtime_interval": "Intervalle WebSocket (secondes)",
-          "battery_http_polling": "Lire les batteries séparées par HTTP toutes les 5 minutes"
+          "realtime_interval": "Intervalle en secondes (5 à 10 en local, 2 à 60 via FSolar)",
+          "battery_http_polling": "Lire les batteries séparées par HTTP toutes les 5 minutes",
+          "local_host": "Adresse IPv4 du module Wi-Fi (facultatif)"
         }
       }
+    },
+    "error": {
+      "local_unavailable": "Vérifiez l’adresse et la connexion locale. Les mesures doivent être récentes et correspondre à l’onduleur IVGM et à la batterie FLA du compte."
     }
   }
 }

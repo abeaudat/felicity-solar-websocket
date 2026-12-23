@@ -5,6 +5,8 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 
 from .const import DOMAIN, CONF_EMAIL, CONF_PASSWORD, CONF_REALTIME_INTERVAL, DEFAULT_REALTIME_INTERVAL, CONF_BATTERY_HTTP, DEFAULT_BATTERY_HTTP
 from .coordinator import FelicitySolarCoordinator
+from .const import CONF_LOCAL_HOST, CONF_LOCAL_PAIR
+from .local_coordinator import LocalCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,7 +50,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _LOGGER.info("WebSocket telemetry interval set to %d seconds", update_interval)
 
     # Boot up the background worker
-    coordinator = FelicitySolarCoordinator(
+    coordinator_class = LocalCoordinator if entry.options.get(CONF_LOCAL_HOST) else FelicitySolarCoordinator
+    coordinator = coordinator_class(
         hass=hass,
         email=email,
         password=password,
@@ -185,7 +188,9 @@ async def async_update_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
     coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
     if coordinator and isinstance(coordinator, FelicitySolarCoordinator):
         battery_http = bool(entry.options.get(CONF_BATTERY_HTTP, DEFAULT_BATTERY_HTTP))
-        if coordinator.battery_http_polling != battery_http:
+        if (coordinator.battery_http_polling != battery_http
+                or getattr(coordinator, "host", "") != entry.options.get(CONF_LOCAL_HOST, "")
+                or getattr(coordinator, "binding", None) != entry.options.get(CONF_LOCAL_PAIR)):
             await hass.config_entries.async_reload(entry.entry_id)
             return
         new_interval = int(entry.options.get(CONF_REALTIME_INTERVAL, DEFAULT_REALTIME_INTERVAL))

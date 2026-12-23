@@ -1,10 +1,14 @@
 import logging
+import time
+from zoneinfo import ZoneInfo
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import DOMAIN, CONF_EMAIL, CONF_PASSWORD, CONF_REALTIME_INTERVAL, DEFAULT_REALTIME_INTERVAL, CONF_BATTERY_HTTP, DEFAULT_BATTERY_HTTP
+from .const import CONF_LOCAL_HOST, CONF_LOCAL_PAIR
+from .local import read_pair, map_pair, validate_host
 from .api import FelicitySolarAPI, create_felicity_client_session
 
 _LOGGER = logging.getLogger(__name__)
@@ -110,8 +114,35 @@ class FelicitySolarOptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input=None):
         """Manage the options."""
+        errors = {}
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            options = dict(user_input)
+            host = (options.pop(CONF_LOCAL_HOST, "") or "").strip()
+            options.pop(CONF_LOCAL_PAIR, None)
+            if not host:
+                return self.async_create_entry(title="", data=options)
+            try:
+                host = validate_host(host)
+                entry = self.config_entry
+                binding = entry.options.get(CONF_LOCAL_PAIR)
+                if not binding or entry.options.get(CONF_LOCAL_HOST) != host:
+                    coordinator = self.hass.data[DOMAIN][entry.entry_id]
+                    inv, bat = await read_pair(host)
+                    inv_sn, bat_sn = str(inv["DevSN"]), str(bat["DevSN"])
+                    if inv_sn == bat_sn or set(coordinator.api.devices) != {inv_sn, bat_sn}:
+                        raise ValueError("Serial mismatch or multiple pairs")
+                    meta = coordinator.api.devices[inv_sn]
+                    collector = meta.get("collectorSn2") or meta.get("collectorSn")
+                    if not collector:
+                        raise ValueError("Unknown collector")
+                    binding = {"inverter": inv_sn, "battery": bat_sn,
+                               "model": meta.get("deviceModel") or "IVGM15KLP3G1",
+                               "collector": str(collector)}
+                    map_pair((inv, bat), binding, ZoneInfo(self.hass.config.time_zone), time.time())
+                options.update({CONF_LOCAL_HOST: host, CONF_LOCAL_PAIR: binding})
+                return self.async_create_entry(title="", data=options)
+            except (ValueError, KeyError, TypeError, IndexError, OSError, OverflowError):
+                errors[CONF_LOCAL_HOST] = "local_unavailable"
 
         current_interval = self.config_entry.options.get(
             CONF_REALTIME_INTERVAL,
@@ -120,7 +151,11 @@ class FelicitySolarOptionsFlowHandler(config_entries.OptionsFlow):
 
         return self.async_show_form(
             step_id="init",
+            errors=errors,
             data_schema=vol.Schema({
+                vol.Optional(CONF_LOCAL_HOST, description={"suggested_value":
+                    (user_input or self.config_entry.options).get(CONF_LOCAL_HOST, "")}):
+                    selector.TextSelector(),
                 vol.Required(CONF_REALTIME_INTERVAL, default=current_interval): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=2,
